@@ -34,10 +34,10 @@
 ## 🟡 P1 — 应该做（提升系统质量）
 
 ### B04: Factor Factory i20260806-004 盈利增长idea 评估
-- **状态**: ⏳ 待评估
+- **状态**: ✅ 已关闭（2026-11-30）
 - **来源**: Factor Factory交付物中唯一基本面idea
-- **参考**: `docs/experiments/factor_factory_tracking.md`
-- **下一步**: 单独评估基本面因子有效性
+- **参考**: `docs/experiments/factor_factory_tracking.md`（第四批审查 + 正交性验证 + 投入决策）
+- **结论**: 财报线5候选已全部验证，0/5过门槛；f0079a ΔROE 留观察（不投入），B/M与v61c冗余永久排除。已收口为"暂停一切WF投入"，复测条件见 tracking 文档。
 
 ### B05: 模拟盘实盘差距追踪
 - **状态**: 待建模

@@ -2,7 +2,16 @@
 """
 因子 IC 衰减监控脚本
 每月运行一次，检测现有策略因子的 IC 是否衰减。
-输出报告到 docs/ic_decay_report.md（追加当月记录）。
+输出报告到 docs/ic_decay_latest.json。
+
+判定口径（所有因子已按预期方向构造，健康 = IC > 0）：
+  IC >= 0.03        -> 有效
+  0.01 <= IC < 0.03 -> 微弱
+  |IC| < 0.01       -> 衰减（无预测力）
+  IC <= -0.01       -> 反向（与预期方向相反）
+除通用价量因子外，还监控两个在用策略的实际因子：
+  v61c: 真实换手率5日均 + 真实流通市值（账户1）
+  v75j: 20日均成交额流动性（账户2）
 """
 
 import os
@@ -100,8 +109,43 @@ def calc_ic(forward_returns, factor_values):
     return np.mean(ic_vals) if ic_vals else np.nan
 
 
-def calc_factor_ic_decay(close, volume, amount, high, low, open_):
-    """计算各因子的 IC 及衰减情况"""
+def load_float_shares():
+    """从 stock_pool_zz1800 加载流通股本 {code: float_shares}，失败返回 None。"""
+    try:
+        conn = sqlite3.connect(STOCK_DB)
+        rows = conn.execute(
+            "SELECT code, float_shares FROM stock_pool_zz1800 "
+            "WHERE float_shares > 0"
+        ).fetchall()
+        conn.close()
+        if not rows:
+            print("[WARN] stock_pool_zz1800 无有效 float_shares，跳过策略实际因子")
+            return None
+        return pd.Series(dict(rows), dtype=float)
+    except Exception as e:
+        print(f"[WARN] 加载 float_shares 失败: {e}，跳过策略实际因子")
+        return None
+
+
+def classify(ic):
+    """方向感知的因子状态分类（所有因子预期 IC > 0）。"""
+    if np.isnan(ic):
+        return "N/A"
+    if ic <= -0.01:
+        return "🔁 反向"
+    if ic < 0.01:
+        return "❌ 衰减"
+    if ic < 0.03:
+        return "⚠️ 微弱"
+    return "✅ 有效"
+
+
+def calc_factor_ic_decay(close, volume, amount, high, low, open_, float_shares=None):
+    """计算各因子的 IC 及衰减情况。
+
+    所有因子按预期方向构造（'neg' 因子已取负），因此健康因子的 IC 应 > 0。
+    float_shares: pd.Series (code -> 流通股本)，用于策略实际因子；可为 None。
+    """
     # 未来 5 日收益率作为因变量
     fwd_ret_5 = close.pct_change(5).shift(-5)
 
@@ -145,6 +189,23 @@ def calc_factor_ic_decay(close, volume, amount, high, low, open_):
     ic_vol_ratio = calc_ic(fwd_ret_5, vol_ratio)
     results['vol_ratio'] = {'IC': ic_vol_ratio, 'direction': 'pos'}
 
+    # 7. 策略实际因子 v61c（账户1）：真实换手率5日均 + 真实流通市值
+    if float_shares is not None:
+        fs = float_shares.reindex(close.columns)
+        # volume 单位为手 -> 股数 = volume * 100
+        real_turnover = volume.mul(100).div(fs.replace(0, np.nan), axis=1)
+        rt_ma5 = real_turnover.rolling(5, min_periods=3).mean()
+        results['v61c_turnover5_real_neg'] = {
+            'IC': calc_ic(fwd_ret_5, -rt_ma5), 'direction': 'neg'}
+        real_mcap = close.mul(fs, axis=1)
+        results['v61c_float_mcap_neg'] = {
+            'IC': calc_ic(fwd_ret_5, -np.log(real_mcap + 1)), 'direction': 'neg'}
+
+        # 8. 策略实际因子 v75j（账户2）：20日均成交额流动性（策略买高分侧，预期正向）
+        liq20 = amount.rolling(20, min_periods=10).mean()
+        results['v75j_amount_liq20_pos'] = {
+            'IC': calc_ic(fwd_ret_5, liq20), 'direction': 'pos'}
+
     return results
 
 
@@ -167,7 +228,8 @@ def run_ic_decay_check():
 
     # 计算 IC
     print("[INFO] 计算各因子 IC...")
-    results = calc_factor_ic_decay(close, volume, amount, high, low, open_)
+    float_shares = load_float_shares()
+    results = calc_factor_ic_decay(close, volume, amount, high, low, open_, float_shares)
 
     # 输出结果
     print("\n" + "-" * 60)
@@ -176,15 +238,7 @@ def run_ic_decay_check():
 
     for name, info in results.items():
         ic = info['IC']
-        if np.isnan(ic):
-            status = "N/A"
-        elif abs(ic) > 0.03:
-            status = "✅ 有效"
-        elif abs(ic) > 0.01:
-            status = "⚠️ 微弱"
-        else:
-            status = "❌ 衰减"
-        print(f"{name:<25} {ic:>+10.4f} {status:>10}")
+        print(f"{name:<25} {ic:>+10.4f} {classify(ic):>10}")
 
     print("-" * 60)
 
@@ -202,12 +256,14 @@ def run_ic_decay_check():
 
     print(f"\n[INFO] 报告已保存: {report_path}")
 
-    # 总结
-    valid = sum(1 for v in results.values() if not np.isnan(v['IC']) and abs(v['IC']) > 0.03)
-    weak = sum(1 for v in results.values() if not np.isnan(v['IC']) and 0.01 < abs(v['IC']) <= 0.03)
-    decayed = sum(1 for v in results.values() if not np.isnan(v['IC']) and abs(v['IC']) <= 0.01)
+    # 总结（方向感知）
+    ics = [v['IC'] for v in results.values() if not np.isnan(v['IC'])]
+    valid = sum(1 for ic in ics if ic >= 0.03)
+    weak = sum(1 for ic in ics if 0.01 <= ic < 0.03)
+    decayed = sum(1 for ic in ics if abs(ic) < 0.01)
+    reversed_ = sum(1 for ic in ics if ic <= -0.01)
 
-    print(f"\n总结: 有效={valid}, 微弱={weak}, 衰减={decayed}")
+    print(f"\n总结: 有效={valid}, 微弱={weak}, 衰减={decayed}, 反向={reversed_}")
 
     return report
 

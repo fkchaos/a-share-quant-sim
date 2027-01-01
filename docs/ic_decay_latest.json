@@ -1,46 +1,58 @@
 {
-  "date": "2026-09-01",
-  "data_range": "2025-09-01 ~ 2026-08-31",
-  "n_stocks": 4826,
+  "date": "2027-01-01",
+  "data_range": "2026-01-05 ~ 2026-12-31",
+  "n_stocks": 4822,
   "results": {
     "turnover_ma5_neg": {
-      "IC": 0.0357,
+      "IC": 0.0567,
       "direction": "neg"
     },
     "log_market_cap_neg": {
-      "IC": 0.0477,
+      "IC": 0.0617,
       "direction": "neg"
     },
     "mom_5": {
-      "IC": -0.0182,
+      "IC": -0.0309,
       "direction": "pos"
     },
     "mom_10": {
-      "IC": -0.0385,
+      "IC": -0.0332,
       "direction": "pos"
     },
     "mom_20": {
-      "IC": -0.0511,
+      "IC": -0.0409,
       "direction": "pos"
     },
     "vol_5": {
-      "IC": -0.0388,
+      "IC": -0.0823,
       "direction": "pos"
     },
     "vol_20": {
-      "IC": -0.0463,
+      "IC": -0.0819,
       "direction": "pos"
     },
     "rev_3_neg": {
-      "IC": 0.0159,
+      "IC": 0.0223,
       "direction": "neg"
     },
     "rev_5_neg": {
-      "IC": 0.0182,
+      "IC": 0.0309,
       "direction": "neg"
     },
     "vol_ratio": {
-      "IC": -0.0309,
+      "IC": -0.0018,
+      "direction": "pos"
+    },
+    "v61c_turnover5_real_neg": {
+      "IC": 0.076,
+      "direction": "neg"
+    },
+    "v61c_float_mcap_neg": {
+      "IC": 0.0068,
+      "direction": "neg"
+    },
+    "v75j_amount_liq20_pos": {
+      "IC": -0.0539,
       "direction": "pos"
     }
   }
